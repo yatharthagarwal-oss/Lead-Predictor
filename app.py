@@ -67,24 +67,43 @@ def process_raw_data(raw_bytes: bytes) -> pd.DataFrame:
     df.columns = [c.strip() for c in df.columns]
 
     # Flexible column mapping
+    # Normalize ALL column names first: strip, lowercase, spaces→underscores
+    # This handles any casing/spacing variation in the CSV export
+    df.columns = (
+        df.columns
+        .str.strip()
+        .str.lower()
+        .str.replace(r"[\s]+", "_", regex=True)
+        .str.replace(r"[()]+", "", regex=True)
+        .str.replace(r"_+", "_", regex=True)
+        .str.strip("_")
+    )
+    # After normalization: "Prospect Id"→"prospect_id", "Activity Date"→"activity_date", etc.
+    # Rename only the ones that need a different internal name
     col_map = {
-        "Activity Date":      "activity_date",
-        "Contact Created On": "created_date",
-        "Connected Outcome":  "outcome",
-        "Phone Number":       "phone",
-        "Contact Name":       "name",
-        "Prospect Id":        "prospect_id",
-        "Owner (User Name)":  "owner",
+        "contact_created_on": "created_date",
+        "connected_outcome":  "outcome",
+        "phone_number":       "phone",
+        "contact_name":       "name",
+        "owner_user_name":    "owner",
+        # prospect_id and activity_date already correct after normalization
     }
     df.rename(columns=col_map, inplace=True)
 
     # Parse dates
     for col in ["activity_date", "created_date"]:
         if col in df.columns:
-            df[col] = pd.to_datetime(df[col], errors="coerce", infer_datetime_format=True)
+            df[col] = pd.to_datetime(df[col], errors="coerce")
 
     if "outcome" in df.columns:
         df["outcome"] = df["outcome"].str.strip()
+
+    # Fallback: if prospect_id missing, use phone or first column as ID
+    if "prospect_id" not in df.columns:
+        for fallback in ["phone", "contact_number", df.columns[0]]:
+            if fallback in df.columns:
+                df["prospect_id"] = df[fallback]
+                break
 
     df.sort_values(["prospect_id", "activity_date"], inplace=True)
 
